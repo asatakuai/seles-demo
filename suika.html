@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>スイカゲーム</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #1a0a00;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Hiragino Sans', 'Segoe UI', sans-serif;
+      color: #fff;
+    }
+
+    h1 {
+      font-size: 1.8rem;
+      margin-bottom: 8px;
+      color: #ff6b35;
+      letter-spacing: 2px;
+    }
+
+    #hud {
+      display: flex;
+      gap: 48px;
+      margin-bottom: 8px;
+      font-size: 0.95rem;
+    }
+
+    .hud-label { color: #aaa; }
+    .hud-val   { color: #ffd700; font-size: 1.4rem; font-weight: bold; margin-left: 4px; }
+
+    #main {
+      display: flex;
+      gap: 16px;
+      align-items: flex-start;
+    }
+
+    canvas#c {
+      display: block;
+      border: 3px solid #8B4513;
+      border-radius: 4px;
+      background: #fff8e8;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    #sidebar {
+      width: 124px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    #nextBox {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px;
+      padding: 10px;
+      text-align: center;
+      font-size: 0.8rem;
+      color: #bbb;
+    }
+
+    #nextBox canvas {
+      border: none;
+      cursor: default;
+      background: transparent;
+      display: block;
+      margin: 4px auto 0;
+    }
+
+    #guide {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 8px;
+      padding: 8px;
+    }
+
+    #guide h3 { font-size: 0.75rem; color: #aaa; margin-bottom: 6px; text-align: center; }
+
+    .fruit-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-bottom: 4px;
+      font-size: 0.72rem;
+      color: #ccc;
+    }
+
+    .fruit-row img {
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+
+    #overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.78);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      z-index: 20;
+    }
+
+    #overlay h2 { font-size: 2.5rem; color: #ff6b35; }
+    #overlay .fin { font-size: 1.2rem; color: #eee; }
+    #overlay .fin b { color: #ffd700; }
+
+    button {
+      padding: 12px 44px;
+      font-size: 1.05rem;
+      background: #ff6b35;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: bold;
+      transition: background .2s, transform .1s;
+    }
+    button:hover  { background: #e55a24; }
+    button:active { transform: scale(.95); }
+
+    #bgmBtn {
+      padding: 4px 10px;
+      font-size: 1.2rem;
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 6px;
+      cursor: pointer;
+      vertical-align: middle;
+      margin-left: 10px;
+      transition: background .2s;
+      line-height: 1.4;
+    }
+    #bgmBtn:hover { background: rgba(255,255,255,0.22); }
+
+    #comboDisplay {
+      display: none;
+      align-items: center;
+    }
+    #comboDisplay .hud-val {
+      color: #ff6b35;
+      text-shadow: 0 0 8px rgba(255,107,53,0.6);
+    }
+  </style>
+</head>
+<body>
+
+<h1>🍉 スイカゲーム<button id="bgmBtn" title="BGM ON/OFF">🔇</button></h1>
+
+<div id="hud">
+  <div><span class="hud-label">スコア</span><span class="hud-val" id="score">0</span></div>
+  <div><span class="hud-label">最高</span><span class="hud-val" id="hiscore">0</span></div>
+  <div id="comboDisplay"><span class="hud-label">コンボ</span><span class="hud-val" id="comboVal">×1</span></div>
+</div>
+
+<div id="main">
+  <canvas id="c" width="380" height="520"></canvas>
+
+  <div id="sidebar">
+    <div id="nextBox">
+      <div>次のフルーツ</div>
+      <canvas id="nextC" width="104" height="104"></canvas>
+    </div>
+    <div id="guide">
+      <h3>フルーツ一覧</h3>
+      <div id="guideList"></div>
+    </div>
+  </div>
+</div>
+
+<div id="overlay">
+  <h2>ゲームオーバー</h2>
+  <div class="fin">スコア: <b id="finalScore"></b></div>
+  <button onclick="restart()">もう一度プレイ</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script>
+(function () {
+  // ── Twemoji image CDN ─────────────────────────────────────────
+  // Twitter Twemoji 14.0.2 via jsDelivr (MIT licence, CORS enabled)
+  const TW = 'https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/';
+
+  // ── Fruit definitions ──────────────────────────────────────────
+  // かき (柿) has no standard emoji, so we use レモン instead.
+  const FRUITS = [
+    { name: 'さくらんぼ', r: 14,  color: '#e01a4f', score: 1,   code: '1f352' }, // 🍒
+    { name: 'いちご',     r: 21,  color: '#ff3a5c', score: 3,   code: '1f353' }, // 🍓
+    { name: 'ぶどう',     r: 29,  color: '#8e44ad', score: 6,   code: '1f347' }, // 🍇
+    { name: 'レモン',     r: 37,  color: '#f1c40f', score: 10,  code: '1f34b' }, // 🍋
+    { name: 'みかん',     r: 45,  color: '#e67e22', score: 15,  code: '1f34a' }, // 🍊
+    { name: 'りんご',     r: 54,  color: '#c0392b', score: 21,  code: '1f34e' }, // 🍎
+    { name: 'なし',       r: 62,  color: '#c8a800', score: 28,  code: '1f350' }, // 🍐
+    { name: 'もも',       r: 71,  color: '#ff8fab', score: 36,  code: '1f351' }, // 🍑
+    { name: 'パイン',     r: 81,  color: '#d4a017', score: 45,  code: '1f34d' }, // 🍍
+    { name: 'メロン',     r: 92,  color: '#27ae60', score: 55,  code: '1f348' }, // 🍈
+    { name: 'すいか',     r: 104, color: '#2ecc71', score: 100, code: '1f349' }, // 🍉
+  ];
+
+  // Preload images (crossOrigin before src to keep canvas untainted)
+  FRUITS.forEach(f => {
+    f.img = new Image();
+    f.img.crossOrigin = 'anonymous';
+    f.img.src = TW + f.code + '.png';
+  });
+
+  const MAX_IDX   = FRUITS.length - 1;
+  const DROP_POOL = 5;   // only first N types can be dropped from top
+
+  // ── Canvas setup ──────────────────────────────────────────────
+  const canvas = document.getElementById('c');
+  const ctx    = canvas.getContext('2d');
+  const W = 380, H = 520;
+  const WALL_T   = 30;
+  const DANGER_Y = 72;
+
+  const nextCanvas = document.getElementById('nextC');
+  const nctx       = nextCanvas.getContext('2d');
+
+  // ── Build sidebar fruit guide ─────────────────────────────────
+  const guideList = document.getElementById('guideList');
+  FRUITS.forEach(f => {
+    const row = document.createElement('div');
+    row.className = 'fruit-row';
+    const img = document.createElement('img');
+    img.src = TW + f.code + '.png';
+    img.alt = f.name;
+    row.appendChild(img);
+    row.appendChild(document.createTextNode(f.name));
+    guideList.appendChild(row);
+  });
+
+  // ── Game state ────────────────────────────────────────────────
+  let engine, world;
+  let fruitBodies = [];
+  let pendingIds  = new Set();
+  let mergeQueue  = [];
+  let score = 0, hiScore = 0;
+  let curIdx, nextIdx;
+  let dropX    = W / 2;
+  let canDrop  = true;
+  let gameOver = false;
+  let overTimer  = null;
+  let animFrame  = null;
+
+  // ── Combo state ───────────────────────────────────────────────
+  let comboCount    = 0;
+  let lastMergeTime = 0;
+  const COMBO_WINDOW      = 1500; // ms
+  const COMBO_MULTIPLIERS = [1, 1, 1.5, 2, 2.5];
+
+  // ── Floating text state ───────────────────────────────────────
+  let floatTexts = []; // { x, y, text, alpha, vy, age }
+
+  // ── Audio state ───────────────────────────────────────────────
+  let audioCtx  = null;
+  let bgmOn     = false;
+  let bgmTimer  = null;
+
+  // ── Audio ─────────────────────────────────────────────────────
+  function getAudioCtx() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    return audioCtx;
+  }
+
+  function playTone(freq, endFreq, duration, type, gainVal, startDelay) {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = type || 'sine';
+    const t = ctx.currentTime + (startDelay || 0);
+    osc.frequency.setValueAtTime(freq, t);
+    if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + duration);
+    gain.gain.setValueAtTime(gainVal || 0.3, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    osc.start(t);
+    osc.stop(t + duration + 0.01);
+  }
+
+  function playSound(type, fruitIdx) {
+    try {
+      if (type === 'drop') {
+        playTone(220, 110, 0.08, 'sine', 0.25);
+      } else if (type === 'merge') {
+        const baseFreq = 300 + (fruitIdx || 0) * 80;
+        playTone(baseFreq, baseFreq * 1.05, 0.15, 'sine', 0.3);
+        if ((fruitIdx || 0) >= 4) {
+          playTone(baseFreq * 1.25, baseFreq * 1.3, 0.15, 'sine', 0.12);
+        }
+      } else if (type === 'watermelon') {
+        // C-E-G chord arpeggiated
+        const root = 523.25; // C5
+        playTone(root,          root,          0.4, 'sine', 0.3,  0);
+        playTone(root * 1.25,   root * 1.25,   0.4, 'sine', 0.25, 0.1);
+        playTone(root * 1.5,    root * 1.5,    0.5, 'sine', 0.25, 0.2);
+        playTone(root * 2,      root * 2,      0.4, 'sine', 0.2,  0.35);
+      } else if (type === 'gameover') {
+        playTone(400, 80, 0.6, 'sawtooth', 0.25);
+      }
+    } catch (e) { /* audio may be blocked */ }
+  }
+
+  // ── BGM ───────────────────────────────────────────────────────
+  const BGM_NOTES = [523.25, 587.33, 659.25, 783.99, 880, 783.99, 659.25, 587.33,
+                     523.25, 659.25, 783.99, 880, 783.99, 659.25, 523.25, 440];
+  const BGM_BEAT  = 0.22; // seconds per note
+
+  function scheduleBGM() {
+    if (!bgmOn) return;
+    const ctx = getAudioCtx();
+    let t = ctx.currentTime;
+    BGM_NOTES.forEach((freq, i) => {
+      const osc  = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq * 0.5, t + i * BGM_BEAT);
+      gain.gain.setValueAtTime(0.07, t + i * BGM_BEAT);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + i * BGM_BEAT + BGM_BEAT * 0.85);
+      osc.start(t + i * BGM_BEAT);
+      osc.stop(t + i * BGM_BEAT + BGM_BEAT);
+    });
+    const loopDuration = BGM_NOTES.length * BGM_BEAT * 1000;
+    bgmTimer = setTimeout(scheduleBGM, loopDuration - 80);
+  }
+
+  function startBGM() {
+    if (bgmOn) return;
+    bgmOn = true;
+    document.getElementById('bgmBtn').textContent = '🔊';
+    scheduleBGM();
+  }
+
+  function stopBGM() {
+    bgmOn = false;
+    document.getElementById('bgmBtn').textContent = '🔇';
+    if (bgmTimer) { clearTimeout(bgmTimer); bgmTimer = null; }
+  }
+
+  function toggleBGM() {
+    getAudioCtx(); // ensure context exists (user gesture)
+    bgmOn ? stopBGM() : startBGM();
+  }
+
+  document.getElementById('bgmBtn').addEventListener('click', toggleBGM);
+
+  // ── Combo ─────────────────────────────────────────────────────
+  function updateCombo() {
+    const now = Date.now();
+    if (now - lastMergeTime < COMBO_WINDOW) {
+      comboCount++;
+    } else {
+      comboCount = 1;
+    }
+    lastMergeTime = now;
+    return COMBO_MULTIPLIERS[Math.min(comboCount, COMBO_MULTIPLIERS.length - 1)];
+  }
+
+  function updateComboHUD() {
+    const el = document.getElementById('comboDisplay');
+    if (comboCount >= 2) {
+      el.style.display = 'flex';
+      document.getElementById('comboVal').textContent = '×' + comboCount;
+    } else {
+      el.style.display = 'none';
+    }
+  }
+
+  function spawnFloatText(x, y, text) {
+    floatTexts.push({ x, y, text, alpha: 1.0, vy: -1.5, age: 0 });
+  }
+
+  // ── Physics ───────────────────────────────────────────────────
+  function setupEngine() {
+    engine = Matter.Engine.create({ gravity: { y: 2.2 } });
+    world  = engine.world;
+    const wo = { isStatic: true, friction: 0.6, restitution: 0.1, label: 'wall' };
+    Matter.World.add(world, [
+      Matter.Bodies.rectangle(W / 2,          H + WALL_T / 2,  W + WALL_T * 2, WALL_T, wo),
+      Matter.Bodies.rectangle(-WALL_T / 2,    H / 2,           WALL_T, H,             wo),
+      Matter.Bodies.rectangle(W + WALL_T / 2, H / 2,           WALL_T, H,             wo),
+    ]);
+    Matter.Events.on(engine, 'collisionStart', onCollision);
+  }
+
+  function onCollision(event) {
+    for (const { bodyA, bodyB } of event.pairs) {
+      if (bodyA.label !== 'fruit' || bodyB.label !== 'fruit') continue;
+      if (bodyA.fruitIndex !== bodyB.fruitIndex) continue;
+      if (bodyA.fruitIndex >= MAX_IDX) continue;
+      if (pendingIds.has(bodyA.id) || pendingIds.has(bodyB.id)) continue;
+      pendingIds.add(bodyA.id);
+      pendingIds.add(bodyB.id);
+      mergeQueue.push([bodyA, bodyB]);
+    }
+  }
+
+  function spawnFruit(x, y, idx) {
+    const body = Matter.Bodies.circle(x, y, FRUITS[idx].r, {
+      label: 'fruit',
+      restitution: 0.2,
+      friction: 0.6,
+      frictionAir: 0.006,
+      density: 0.003,
+    });
+    body.fruitIndex = idx;
+    body.spawnedAt  = Date.now();
+    Matter.World.add(world, body);
+    fruitBodies.push(body);
+    return body;
+  }
+
+  // ── Merge ─────────────────────────────────────────────────────
+  function processMerges() {
+    if (!mergeQueue.length) return;
+    const pairs = mergeQueue.splice(0);
+    for (const [bA, bB] of pairs) {
+      const newIdx = bA.fruitIndex + 1;
+      const mx = (bA.position.x + bB.position.x) / 2;
+      const my = (bA.position.y + bB.position.y) / 2;
+      fruitBodies = fruitBodies.filter(b => b !== bA && b !== bB);
+      Matter.World.remove(world, bA);
+      Matter.World.remove(world, bB);
+      if (newIdx <= MAX_IDX) {
+        const nb = spawnFruit(mx, my, newIdx);
+        Matter.Body.setVelocity(nb, { x: 0, y: -5 });
+
+        // Combo & score
+        const mult   = updateCombo();
+        const base   = FRUITS[newIdx].score;
+        const gained = Math.round(base * mult);
+        addScore(gained);
+        updateComboHUD();
+
+        // Sound
+        if (newIdx === MAX_IDX) {
+          playSound('watermelon');
+        } else {
+          playSound('merge', newIdx);
+        }
+
+        // Floating text
+        if (comboCount >= 2) {
+          spawnFloatText(mx, my - FRUITS[newIdx].r - 4,
+            'COMBO ×' + comboCount + '!  +' + gained);
+        } else if (gained !== base) {
+          spawnFloatText(mx, my - FRUITS[newIdx].r - 4, '+' + gained);
+        }
+      }
+    }
+    pendingIds.clear();
+  }
+
+  // ── Drop ──────────────────────────────────────────────────────
+  function drop() {
+    if (!canDrop || gameOver) return;
+    canDrop = false;
+    const r = FRUITS[curIdx].r;
+    spawnFruit(dropX, DANGER_Y - r - 1, curIdx);
+    playSound('drop');
+    curIdx  = nextIdx;
+    nextIdx = Math.floor(Math.random() * DROP_POOL);
+    updateHUD();
+    setTimeout(() => { if (!gameOver) canDrop = true; }, 600);
+  }
+
+  // ── HUD ───────────────────────────────────────────────────────
+  function addScore(v) {
+    score += v;
+    if (score > hiScore) hiScore = score;
+    updateHUD();
+  }
+
+  function updateHUD() {
+    document.getElementById('score').textContent   = score;
+    document.getElementById('hiscore').textContent = hiScore;
+    drawNextPreview();
+  }
+
+  function drawNextPreview() {
+    nctx.clearRect(0, 0, 104, 104);
+    const f = FRUITS[nextIdx];
+    const r = Math.min(f.r, 44);
+    drawFruit(nctx, 52, 52, r, f);
+  }
+
+  // ── Game over ─────────────────────────────────────────────────
+  function checkGameOver() {
+    const now = Date.now();
+    let danger = false;
+    for (const b of fruitBodies) {
+      if (b.position.y - b.circleRadius < DANGER_Y &&
+          b.speed < 1.5 &&
+          now - b.spawnedAt > 2500) {
+        danger = true;
+        break;
+      }
+    }
+    if (danger) {
+      if (!overTimer) overTimer = setTimeout(triggerGameOver, 2000);
+    } else {
+      if (overTimer) { clearTimeout(overTimer); overTimer = null; }
+    }
+  }
+
+  function triggerGameOver() {
+    gameOver = true;
+    canDrop  = false;
+    comboCount = 0;
+    updateComboHUD();
+    playSound('gameover');
+    document.getElementById('finalScore').textContent = score;
+    document.getElementById('overlay').style.display  = 'flex';
+    cancelAnimationFrame(animFrame);
+  }
+
+  // ── Draw ──────────────────────────────────────────────────────
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#fff8e8';
+    ctx.fillRect(0, 0, W, H);
+
+    // Danger line
+    ctx.save();
+    ctx.setLineDash([8, 5]);
+    ctx.strokeStyle = 'rgba(220,80,50,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, DANGER_Y); ctx.lineTo(W, DANGER_Y);
+    ctx.stroke();
+    ctx.restore();
+
+    // Drop guide + preview ghost
+    if (canDrop && !gameOver) {
+      const f  = FRUITS[curIdx];
+      const py = DANGER_Y - f.r - 2;
+
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(dropX, DANGER_Y); ctx.lineTo(dropX, H);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      drawFruit(ctx, dropX, py, f.r, f);
+      ctx.restore();
+    }
+
+    // All live fruits
+    for (const b of fruitBodies) {
+      ctx.save();
+      ctx.translate(b.position.x, b.position.y);
+      ctx.rotate(b.angle);
+      drawFruit(ctx, 0, 0, FRUITS[b.fruitIndex].r, FRUITS[b.fruitIndex]);
+      ctx.restore();
+    }
+
+    // Floating texts
+    const DT = 1000 / 60;
+    floatTexts = floatTexts.filter(ft => ft.alpha > 0.02);
+    for (const ft of floatTexts) {
+      ctx.save();
+      ctx.globalAlpha = ft.alpha;
+      ctx.font        = 'bold 14px "Hiragino Sans", "Segoe UI", sans-serif';
+      ctx.textAlign   = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle   = '#ff6b35';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth   = 3;
+      ctx.strokeText(ft.text, ft.x, ft.y);
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.restore();
+      ft.y     += ft.vy;
+      ft.alpha *= 0.96;
+      ft.age   += DT;
+    }
+  }
+
+  // Draws one fruit circle with image (or emoji fallback) + shine + border
+  function drawFruit(c, x, y, r, f) {
+    const imgOk = f.img && f.img.complete && f.img.naturalWidth > 0;
+
+    // 1. Background circle (visible when image is loading, or as base)
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fillStyle = f.color;
+    c.fill();
+
+    // 2. Fruit image clipped to circle
+    if (imgOk) {
+      c.save();
+      c.beginPath();
+      c.arc(x, y, r * 0.97, 0, Math.PI * 2);
+      c.clip();
+      c.drawImage(f.img, x - r, y - r, r * 2, r * 2);
+      c.restore();
+    } else {
+      // Emoji text fallback while image loads
+      c.font          = `${Math.round(r * 1.35)}px serif`;
+      c.textAlign     = 'center';
+      c.textBaseline  = 'middle';
+      c.fillStyle     = '#000';
+      c.fillText(f.name[0], x, y);   // show first char as placeholder
+    }
+
+    // 3. Subtle shine overlay
+    const g = c.createRadialGradient(x - r * .28, y - r * .32, r * .04, x, y, r);
+    g.addColorStop(0,   'rgba(255,255,255,0.28)');
+    g.addColorStop(0.45,'rgba(255,255,255,0.04)');
+    g.addColorStop(1,   'rgba(0,0,0,0.10)');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+
+    // 4. Border
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.strokeStyle = 'rgba(0,0,0,0.22)';
+    c.lineWidth   = 1.5;
+    c.stroke();
+  }
+
+  // ── Main loop ─────────────────────────────────────────────────
+  function loop() {
+    Matter.Engine.update(engine, 1000 / 60);
+    processMerges();
+    checkGameOver();
+    draw();
+    animFrame = requestAnimationFrame(loop);
+  }
+
+  // ── Init / restart ────────────────────────────────────────────
+  function init() {
+    fruitBodies = [];
+    pendingIds.clear();
+    mergeQueue  = [];
+    floatTexts  = [];
+    score       = 0;
+    canDrop     = true;
+    gameOver    = false;
+    overTimer   = null;
+    dropX       = W / 2;
+    comboCount    = 0;
+    lastMergeTime = 0;
+    curIdx   = Math.floor(Math.random() * DROP_POOL);
+    nextIdx  = Math.floor(Math.random() * DROP_POOL);
+    document.getElementById('overlay').style.display = 'none';
+    updateComboHUD();
+    setupEngine();
+    updateHUD();
+    loop();
+  }
+
+  window.restart = function () {
+    cancelAnimationFrame(animFrame);
+    Matter.World.clear(world, false);
+    Matter.Engine.clear(engine);
+    init();
+  };
+
+  // ── Input ─────────────────────────────────────────────────────
+  function setDropX(clientX) {
+    const rect = canvas.getBoundingClientRect();
+    const x    = (clientX - rect.left) * (W / rect.width);
+    const r    = FRUITS[curIdx].r;
+    dropX = Math.max(r + 2, Math.min(W - r - 2, x));
+  }
+
+  canvas.addEventListener('mousemove', e => { if (!gameOver) setDropX(e.clientX); });
+  canvas.addEventListener('click',     () => drop());
+
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (!gameOver) setDropX(e.touches[0].clientX);
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', e => {
+    e.preventDefault();
+    drop();
+  });
+
+  // ── Start ─────────────────────────────────────────────────────
+  init();
+})();
+</script>
+</body>
+</html>
